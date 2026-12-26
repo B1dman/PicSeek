@@ -1,0 +1,1 @@
+PicSeek - MIT. Bundled Python 3.12, RapidOCR ONNX Runtime and PP-OCRv4 (Apache-2.0), ONNX Runtime (MIT), OpenCV and dependencies retain their respective licenses. See runtime for third-party notices.

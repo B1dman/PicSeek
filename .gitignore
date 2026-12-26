@@ -1,0 +1,13 @@
+*
+!.gitignore
+!README.md
+!LICENSE
+!NOTICE.txt
+!requirements.txt
+!build.ps1
+!src/
+!src/*
+!tests/
+!tests/*
+!docs/
+!docs/*.png
