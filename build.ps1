@@ -15,9 +15,11 @@ Copy-Item "$Embed\*.dll","$Embed\*.pyd","$Embed\python.exe","$Embed\python312.zi
 "python312.zip"," .".Trim(),"site-packages"|Set-Content "$out\runtime\python312._pth" -Encoding ascii
 robocopy $Packages "$out\runtime\site-packages" /E /XD "__pycache__" "bin" "tests" /XF "*.pyc" "*.pem" "*.key" "direct_url.json" /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
 if($LASTEXITCODE -ge 8){throw 'dependency copy'}
+& "$out\runtime\python.exe" -B tests/webp.py
+if($LASTEXITCODE){throw 'WebP fixture generation failed'}
 Push-Location build
 try{$a=Start-Process -FilePath "$PWD\Check.exe" -Wait -WindowStyle Hidden -PassThru -RedirectStandardOutput "$PWD\tests.txt";Get-Content tests.txt;if($a.ExitCode -or !(Select-String -Path tests.txt -Pattern "PASS clear")){throw 'tests failed'}}finally{Pop-Location}
-Copy-Item build/preview.png,build/scope.png docs
+Copy-Item build/preview.png,build/scope.png,build/webp.png docs
 if($Package){
     if(Get-ChildItem $out -Filter '*.dat*'){throw 'Use a clean build folder without index files'}
     New-Item -ItemType Directory -Force dist|Out-Null

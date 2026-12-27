@@ -87,7 +87,7 @@ partial class PicSeek {
                     foreach(var p in Directory.EnumerateFiles(d)){
                         if(version!=v)break;
                         var ext=Path.GetExtension(p).ToLowerInvariant();
-                        if(ext!=".png"&&ext!=".jpg"&&ext!=".jpeg"&&ext!=".bmp")continue;
+                        if(ext!=".png"&&ext!=".jpg"&&ext!=".jpeg"&&ext!=".bmp"&&ext!=".webp")continue;
                         try{
                             var f=new FileInfo(p);
                             if(!Safe(p)||f.Length>67108864){errors++;continue;}

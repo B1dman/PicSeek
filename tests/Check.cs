@@ -45,6 +45,27 @@ partial class PicSeek {
         File.SetLastWriteTimeUtc(p,DateTime.UtcNow.AddMinutes(-3));
         File.Delete(a+"\\IMG_1022.png");await Scan();Assert(reused==1&&items.Count==2,"change and delete");
         deny.Add(b);await Scan();Assert(items.Count==1&&Restore().Count==1,"exclude cached");
+        string webp=a+"\\活动通知.WeBp",transparent=c+"\\透明截图.WEBP",anim=c+"\\快递.webp";
+        File.Copy("fixtures/lossy.webp",webp);
+        File.Copy("fixtures/alpha.webp",transparent);
+        File.Copy("fixtures/animated.webp",anim);
+        File.Copy("fixtures/alpha.webp",d+"\\excluded.webp");
+        File.WriteAllText(c+"\\bad.webp","RIFF");
+        await Scan();
+        Assert(items.Count==4&&reused==1&&skipped==2,"WebP discovery, corrupt and excluded");
+        input.Text="南门集合";
+        Assert(hits.Count==2&&hits.Any(i=>i.file==webp)&&hits.Any(i=>i.file==transparent),"WebP search only first frame");
+        SelectHit(hits.FindIndex(i=>i.file==webp));await previewReady;
+        Assert(pic!=null&&pic.Width==1064&&originalWidth==2128&&originalHeight==1072,"WebP preview with original OCR coordinates");
+        Snap(this,"webp");
+        SelectHit(hits.FindIndex(i=>i.file==transparent));await previewReady;
+        Assert(pic!=null&&pic.GetPixel(3,3).ToArgb()==Color.White.ToArgb(),"WebP transparency");
+        input.Text="取件码";SelectHit(hits.FindIndex(i=>i.file==anim));await previewReady;
+        Assert(hits.Count==2&&hits[index].file==anim&&pic!=null,"animated WebP first frame");
+        input.Text="南门集合";var pending=previewReady;input.Text="不应命中";await pending;
+        Assert(hits.Count==0&&pic==null,"stale WebP preview discarded");
+        items.Clear();await Scan();Assert(reused==4&&items.Count==4,"WebP disk reuse");
+        input.Text="南门集合";await previewReady;Assert(pic!=null,"preview after cache restore");
         ResetIndex();Assert(!File.Exists(Cache)&&items.Count==0,"clear");
         Directory.Delete(home,true);
     }

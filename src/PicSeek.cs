@@ -7,26 +7,35 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Text;
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
 partial class PicSeek:Form {
 [DllImport("user32",CharSet=CharSet.Unicode)]static extern IntPtr FindWindow(string c,string t);[DllImport("user32")]static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l);[DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(IntPtr h,int a,ref int v,int size);class Line {public string Text;public Rectangle r;}
 class OcrResult {public List<Line> Lines=new List<Line>();public string Text {get{return String.Join(" ",Lines.Select(l=>l.Text));}}}
 string engineHome=AppDomain.CurrentDomain.BaseDirectory;System.Diagnostics.Process worker;
 System.Threading.SemaphoreSlim gate=new System.Threading.SemaphoreSlim(1);
 protected override void OnFormClosed(FormClosedEventArgs e){version++;if(worker!=null&&!worker.HasExited)try{worker.StandardInput.Close();}catch{}base.OnFormClosed(e);}
-async Task<OcrResult> Read(string path){
+async Task<OcrResult> Read(string path, PreviewRequest preview=null){
 await gate.WaitAsync();
 try{
+if(IsDisposed || (preview!=null && preview.Id!=selection))return null;
 if(worker==null||worker.HasExited){
 var info=new System.Diagnostics.ProcessStartInfo(Path.Combine(engineHome,@"runtime\python.exe"),"-B read.py"){WorkingDirectory=engineHome,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true};
 info.EnvironmentVariables["TEMP"]=info.EnvironmentVariables["TMP"]=home;
 worker=System.Diagnostics.Process.Start(info);try{worker.PriorityClass=System.Diagnostics.ProcessPriorityClass.BelowNormal;}catch{}}
-worker.StandardInput.WriteLine(Convert.ToBase64String(Encoding.UTF8.GetBytes(path)));
+worker.StandardInput.WriteLine((preview==null?"":"PREVIEW ")+Convert.ToBase64String(Encoding.UTF8.GetBytes(path)));
 var data=new OcrResult();
 while(true){
 string row=await worker.StandardOutput.ReadLineAsync();
 if(row=="END")return data;
 if(row==null||row=="ERROR")throw new Exception("识别失败，请检查本地引擎");
 var a=row.Split(' ');int x;
+if(preview!=null){
+    if(a.Length==4 && a[0]=="IMAGE"){
+        preview.Width=int.Parse(a[1]);preview.Height=int.Parse(a[2]);
+        preview.Png=Convert.FromBase64String(a[3]);
+    }
+    continue;
+}
 if(a.Length!=5||!int.TryParse(a[0],out x))continue;
 data.Lines.Add(new Line{Text=Encoding.UTF8.GetString(Convert.FromBase64String(a[4])),r=new Rectangle(x,int.Parse(a[1]),int.Parse(a[2]),int.Parse(a[3]))});}
 }finally{gate.Release();}}[DllImport("user32")]static extern bool RegisterHotKey(IntPtr h,int id,int mod,int key);
@@ -58,7 +67,54 @@ ReadScope();if(roots.Count>0)await Scan();else{status="先选择搜索范围";In
 protected override void WndProc(ref Message m){if(m.Msg==786){WindowState=FormWindowState.Normal;Activate();input.Focus();input.SelectAll();}base.WndProc(ref m);}
 void Open(bool view=false){if(hits.Count>0)try{System.Diagnostics.Process.Start("explorer.exe",(view?"\"":"/select,\"")+hits[index].file+"\"");}catch{status="无法定位文件";Invalidate();}}
 void Filter(){string q=Q;hits=items.Where(i=>q==""||i.data.Lines.Any(l=>Clean(l.Text).Contains(q))).ToList();SelectHit(0);}
-void SelectHit(int n){index=Math.Max(0,Math.Min(n,hits.Count-1));if(pic!=null)pic.Dispose();pic=null;if(hits.Count>0)try{using(var b=Image.FromFile(hits[index].file)){if((long)b.Width*b.Height>40000000)throw new IOException();pic=new Bitmap(b);}}catch{status="文件已变动，请刷新";}Invalidate();}
+class PreviewRequest {
+    public int Id,Width,Height;
+    public byte[] Png;
+}
+int selection, originalWidth, originalHeight;
+Item shown;
+Task previewReady=Task.FromResult(0);
+string previewHint="";
+void SelectHit(int n){
+    index=Math.Max(0,Math.Min(n,hits.Count-1));
+    var item=hits.Count==0 ? null : hits[index];
+    if(item!=null && item==shown && (pic!=null || !previewReady.IsCompleted)){Invalidate();return;}
+    shown=item;
+    selection++;
+    if(pic!=null)pic.Dispose();
+    pic=null;
+    previewHint="";
+    previewReady=LoadPreview(item,selection);
+    Invalidate();
+}
+async Task LoadPreview(Item item,int id){
+    if(item==null)return;
+    try{
+        if(Path.GetExtension(item.file).Equals(".webp",StringComparison.OrdinalIgnoreCase)){
+            previewHint="正在载入 WebP 预览…";
+            var request=new PreviewRequest{Id=id};
+            await Read(item.file,request);
+            if(id!=selection || IsDisposed)return;
+            if(request.Png==null || request.Width<=0 || request.Height<=0)throw new IOException();
+            using(var stream=new MemoryStream(request.Png))
+            using(var image=Image.FromStream(stream))pic=new Bitmap(image);
+            originalWidth=request.Width;
+            originalHeight=request.Height;
+        }else{
+            using(var b=Image.FromFile(item.file)){
+                if((long)b.Width*b.Height>40000000)throw new IOException();
+                pic=new Bitmap(b);
+            }
+            originalWidth=pic.Width;
+            originalHeight=pic.Height;
+        }
+        previewHint="";
+    }catch{
+        if(id!=selection || IsDisposed)return;
+        previewHint="图片无法预览，请刷新或检查原图";
+    }
+    Invalidate();
+}
 int Start {get{return Math.Max(0,index-4);}}
 protected override async void OnMouseClick(MouseEventArgs e){
 int x=e.X,y=e.Y;
@@ -89,12 +145,12 @@ LabelAt(g,Path.GetFileName(it.file),39,y+4,15,sel?blue:ink,238,true);
 LabelAt(g,it.data.Lines.Where(l=>Clean(l.Text).Contains(Q)).Select(l=>l.Text).FirstOrDefault()??"无文字",39,y+28,12,muted,237);}
 Box(g,Color.White,310,196,564,294,18);
 if(pic!=null){
-float z=Math.Min(532f/pic.Width,268f/pic.Height),x=592-pic.Width*z/2,y=343-pic.Height*z/2;
-g.DrawImage(pic,x,y,pic.Width*z,pic.Height*z);
+float z=Math.Min(532f/originalWidth,268f/originalHeight),x=592-originalWidth*z/2,y=343-originalHeight*z/2;
+g.DrawImage(pic,x,y,originalWidth*z,originalHeight*z);
 if(Q!="")foreach(var l in hits[index].data.Lines){
 string s=Clean(l.Text);int a=s.IndexOf(Q,StringComparison.Ordinal);
 if(a<0)continue;var r=l.r;float step=r.Width*z/s.Length;
-using(var b=new SolidBrush(Color.FromArgb(108,255,193,0)))g.FillRectangle(b,x+r.X*z+a*step-1,y+r.Y*z-2,step*Q.Length+2,r.Height*z+4); }}else LabelAt(g,roots.Count==0?"点击右上角，选择要搜索的文件夹":"没有匹配图片，试试更短的关键词",449,329,17,muted);
+using(var b=new SolidBrush(Color.FromArgb(108,255,193,0)))g.FillRectangle(b,x+r.X*z+a*step-1,y+r.Y*z-2,step*Q.Length+2,r.Height*z+4); }}else LabelAt(g,previewHint!=""?previewHint:roots.Count==0?"点击右上角，选择要搜索的文件夹":"没有匹配图片，试试更短的关键词",449,329,17,muted);
 LabelAt(g,hot?"Ctrl + Alt + F   唤起搜索":"在上方输入图片中的文字",26,510,14,muted);LabelAt(g,"↑ ↓  切换图片      点击预览打开原图",315,510,14,muted);LabelAt(g,"回车定位原文件  ↗",735,508,15,blue);
 }
 }
