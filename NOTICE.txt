@@ -1,1 +1,10 @@
 PicSeek - MIT. Bundled Python 3.12, RapidOCR ONNX Runtime and PP-OCRv4 (Apache-2.0), ONNX Runtime (MIT), OpenCV and dependencies retain their respective licenses. See runtime for third-party notices.
+
+Chinese-CLIP ViT-B/16 by OFA-Sys (upstream MIT notice in CLIP-LICENSE.txt).
+https://github.com/OFA-Sys/Chinese-CLIP
+ONNX INT8 conversion and vocabulary from Xenova, revision f26904860903e70e050b8f48255e5f48401816e9
+https://huggingface.co/Xenova/chinese-clip-vit-base-patch16
+Original weights: https://huggingface.co/OFA-Sys/chinese-clip-vit-base-patch16
+Sample photos from scikit-image, both CC0:
+IMG_1023.png / coffee by Rachel Michetti and IMG_1024.png / Chelsea by Stefan van der Walt
+https://scikit-image.org/docs/0.26.x/api/skimage.data.html

@@ -11,3 +11,4 @@
 !tests/*
 !docs/
 !docs/*.png
+!CLIP-LICENSE.txt

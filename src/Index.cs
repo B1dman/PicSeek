@@ -33,11 +33,14 @@ partial class PicSeek {
     void Save(){
         try{
             using(var s=new MemoryStream())using(var w=new BinaryWriter(s)){
+                w.Write(-2001); // CLIP int8, 512 normalized float32 values per indexed image
                 foreach(var it in items){
                     w.Write(it.file);w.Write(it.stamp);w.Write(it.data.Lines.Count);
                     foreach(var l in it.data.Lines){
                         w.Write(l.Text);w.Write(l.r.X);w.Write(l.r.Y);w.Write(l.r.Width);w.Write(l.r.Height);
                     }
+                    w.Write(it.data.Vector!=null);
+                    if(it.data.Vector!=null)foreach(float value in it.data.Vector)w.Write(value);
                 }
                 Write(Cache,s.ToArray());
             }
@@ -47,10 +50,16 @@ partial class PicSeek {
         var dict=new Dictionary<string,Item>(StringComparer.OrdinalIgnoreCase);
         if(File.Exists(Cache))try{
             using(var s=new MemoryStream(LoadPrivate(Cache)))using(var r=new BinaryReader(s)){
+                bool vectors=s.Length>=4&&r.ReadInt32()==-2001;
+                if(!vectors)s.Position=0;
                 while(s.Position<s.Length){
                     var it=new Item{file=r.ReadString(),stamp=r.ReadInt64(),data=new OcrResult()};
                     int n=r.ReadInt32();
                     for(int i=0;i<n;i++)it.data.Lines.Add(new Line{Text=r.ReadString(),r=new Rectangle(r.ReadInt32(),r.ReadInt32(),r.ReadInt32(),r.ReadInt32())});
+                    if(vectors&&r.ReadBoolean()){
+                        it.data.Vector=new float[512];
+                        for(int j=0;j<512;j++)it.data.Vector[j]=r.ReadSingle();
+                    }
                     dict[it.file]=it;
                 }
             }
@@ -118,8 +127,29 @@ partial class PicSeek {
             await Task.Delay(65);
             if(v!=version)return;
         }
+        Filter();
+        var missing=items.Where(it=>it.data.Vector==null).ToArray();
+        int features=0,failures=0;
+        foreach(var it in missing){
+            status="建立画面索引  "+features+" / "+missing.Length+"    ·    可先搜文字";Invalidate();
+            try{
+                var encoded=await Read(it.file,null,"PHOTO ");
+                if(v!=version)return;
+                it.data.Vector=encoded.Vector;
+                if(encoded.Vector==null)failures++;
+            }catch{if(v!=version)return;failures++;}
+            features++;
+            if(features%12==0&&byDescription)Filter();
+            if(features%150==0)Save();
+            if(features==3&&failures==3&&!File.Exists(Path.Combine(engineHome,@"model\model_quantized.onnx"))){
+                failures=missing.Length;break;
+            }
+            await Task.Delay(15);
+            if(v!=version)return;
+        }
         scanning=false;
         status="已索引 "+items.Count+" 张    ·    复用 "+reused+" 张"+(skipped>0?"    ·    跳过 "+skipped+" 项":"");
+        if(failures>0)status+="    ·    "+failures+" 张无画面索引";
         Save();Filter();Invalidate();
     }
     void ReadScope(){

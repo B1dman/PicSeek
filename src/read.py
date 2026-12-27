@@ -6,6 +6,16 @@ from pathlib import Path
 from PIL import Image
 
 ocr = None
+encoder = None
+
+
+def encode(value, image=False):
+    global encoder
+    if encoder is None:
+        from semantic import Encoder
+        encoder = Encoder(Path(__file__).resolve().parent / "model")
+    vec = encoder.image(value) if image else encoder.text(value)
+    print("VECTOR", base64.b64encode(vec.tobytes()).decode("ascii"))
 
 
 def first_frame(img):
@@ -20,21 +30,34 @@ def first_frame(img):
 
 def process(line):
     global ocr
-    preview = line.startswith("PREVIEW ")
+    if line.startswith("TEXT "):
+        encode(base64.b64decode(line[5:]).decode("utf8"))
+        return
+    if line.startswith("PHOTO "):
+        path = Path(base64.b64decode(line[6:]).decode("utf8"))
+        if path.stat().st_size > 67108864:
+            raise ValueError("file too large")
+        with Image.open(path) as img:
+            if img.width*img.height > 40000000:
+                raise ValueError("too many pixels")
+            encode(first_frame(img), True)
+        return
+    mini = line.startswith("THUMB   ")
+    preview = mini or line.startswith("PREVIEW ")
     path = Path(base64.b64decode(line[8:] if preview else line).decode("utf8"))
     if path.stat().st_size > 67108864:
         raise ValueError("file too large")
     with Image.open(path) as img:
         if img.width * img.height > 40000000:
             raise ValueError("too many pixels")
-        if path.suffix.lower() == ".webp":
-            if img.format != "WEBP":
+        if mini or path.suffix.lower() == ".webp":
+            if not mini and img.format != "WEBP":
                 raise ValueError("invalid WebP")
             source = first_frame(img)
         else:
             source = str(path)
         if preview:
-            source.thumbnail((1064, 536), Image.Resampling.LANCZOS)
+            source.thumbnail((224, 168) if mini else (1064, 536), Image.Resampling.LANCZOS)
             buf = BytesIO()
             source.save(buf, format="PNG", compress_level=1)
             print("IMAGE", img.width, img.height, base64.b64encode(buf.getvalue()).decode())
